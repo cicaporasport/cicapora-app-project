@@ -994,7 +994,7 @@ export default function AthletesPage() {
                 <path d="M28 49 L50 25 L70 49 M43 39 L50 31 L58 39" fill="none" stroke="#ff9417" strokeWidth="3.5" strokeLinejoin="round"/>
               </svg>
             </div>
-            <div className="climbpro-brand-name">CLIMB <span>PRO</span></div>
+            <div className="climbpro-brand-name">CICAPORA <span> SPORT CLIMBING</span></div>
             <div className="climbpro-brand-sub">ATHLETE TRAINING SYSTEM</div>
           </div>
           <div className="climbpro-nav">
@@ -1020,7 +1020,7 @@ export default function AthletesPage() {
               </button>
             ))}
           </div>
-          <div className="climbpro-sidebar-status"><strong>● System Online</strong>v1.2.0</div>
+          <div className="climbpro-sidebar-status"><strong>● System Online</strong>cicaporasportclimbing</div>
         </aside>
       )}
       <div className={`climbpro-app-main ${selectedAtlet ? 'with-sidebar' : 'no-sidebar'}`} >
