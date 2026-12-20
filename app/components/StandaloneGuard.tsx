@@ -3,67 +3,50 @@
 import { useEffect, useState } from 'react';
 
 export default function StandaloneGuard({ children }: { children: React.ReactNode }) {
-  const [isAllowed, setIsAllowed] = useState<boolean | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isDev, setIsDev] = useState(false);
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    // Deteksi mode development
+    const isDevelopment = process.env.NODE_ENV === 'development' || 
+                          window.location.hostname === 'localhost';
+    setIsDev(isDevelopment);
 
-    const checkAccess = () => {
-      // === 1. Cek link khusus ===
-      const urlParams = new URLSearchParams(window.location.search);
-      const hasSpecialAccess = urlParams.get('access') === 'cicapore2026';
+    // Deteksi standalone / PWA
+    const standalone = window.matchMedia('(display-mode: standalone)').matches ||
+                       (window.navigator as any).standalone === true ||
+                       document.referrer.includes('android-app://');
 
-      // Simpan di localStorage supaya tidak perlu pakai parameter terus
-      if (hasSpecialAccess) {
-        localStorage.setItem('special_access', 'true');
-      }
-
-      const hasSavedAccess = localStorage.getItem('special_access') === 'true';
-
-      // === 2. Cek standalone / TWA ===
-      const isStandalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as any).standalone === true;
-
-      const isTWA = document.referrer.includes('android-app://');
-      const isFromInstalledApp = isStandalone || isTWA;
-
-      // Izinkan jika: dari APK ATAU punya akses khusus
-      const allowed = isFromInstalledApp || hasSpecialAccess || hasSavedAccess;
-
-      setIsAllowed(allowed);
-    };
-
-    checkAccess();
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    };
+    setIsStandalone(standalone);
   }, []);
 
-  if (isAllowed === null) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-950 text-white">
-        <p className="text-lg">Memuat...</p>
-      </div>
-    );
+  // Lewati guard jika sedang development
+  if (isDev) {
+    return <>{children}</>;
   }
 
-  if (!isAllowed) {
+  // Di production, tetap ketat
+  if (!isStandalone) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-950 text-white px-6 text-center">
-        <div className="max-w-md">
-          <h1 className="text-2xl md:text-3xl font-bold mb-4">Akses Ditolak</h1>
-          <p className="text-gray-300 mb-3">
-            Aplikasi ini <strong>hanya dapat digunakan</strong> melalui aplikasi yang sudah diinstall (APK).
-          </p>
-          <p className="text-sm text-gray-500">
-            Silakan buka melalui aplikasi resmi CICAPORA.
-          </p>
-        </div>
+      <div style={{
+        minHeight: '100vh',
+        background: '#0a1428',
+        color: 'white',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: '40px',
+        textAlign: 'center',
+        fontFamily: 'Arial, sans-serif'
+      }}>
+        <h1 style={{ fontSize: '32px', marginBottom: '16px' }}>Akses Ditolak</h1>
+        <p style={{ fontSize: '18px', maxWidth: '500px', lineHeight: 1.6 }}>
+          Aplikasi ini <strong>hanya dapat digunakan</strong> melalui aplikasi yang sudah diinstall (APK).
+        </p>
+        <p style={{ marginTop: '20px', color: '#94a3b8' }}>
+          Silakan buka melalui aplikasi resmi CICAPORA.
+        </p>
       </div>
     );
   }
