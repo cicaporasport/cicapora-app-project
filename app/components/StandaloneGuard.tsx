@@ -3,30 +3,50 @@
 import { useEffect, useState } from 'react';
 
 export default function StandaloneGuard({ children }: { children: React.ReactNode }) {
-  const [isStandalone, setIsStandalone] = useState(false);
-  const [isDev, setIsDev] = useState(false);
+  const [allowed, setAllowed] = useState(false);
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    // Deteksi mode development
-    const isDevelopment = process.env.NODE_ENV === 'development' || 
-                          window.location.hostname === 'localhost';
-    setIsDev(isDevelopment);
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as any).standalone === true ||
+      document.referrer.includes('android-app://');
 
-    // Deteksi standalone / PWA
-    const standalone = window.matchMedia('(display-mode: standalone)').matches ||
-                       (window.navigator as any).standalone === true ||
-                       document.referrer.includes('android-app://');
+    // Cek apakah sedang di PC + ada akses khusus
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasPcAccess = urlParams.get('access') === 'pc-cicapora';
 
-    setIsStandalone(standalone);
+    // Cek apakah desktop (bukan mobile)
+    const isDesktop = !/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+      navigator.userAgent
+    );
+
+    // Izinkan jika:
+    // 1. Standalone (APK/PWA), atau
+    // 2. Desktop + punya parameter access yang benar
+    if (isStandalone || (isDesktop && hasPcAccess)) {
+      setAllowed(true);
+    }
+
+    setChecked(true);
   }, []);
 
-  // Lewati guard jika sedang development
-  if (isDev) {
-    return <>{children}</>;
+  if (!checked) {
+    return (
+      <div style={{
+        minHeight: '100vh',
+        background: '#0a1428',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: 'white'
+      }}>
+        Memuat...
+      </div>
+    );
   }
 
-  // Di production, tetap ketat
-  if (!isStandalone) {
+  if (!allowed) {
     return (
       <div style={{
         minHeight: '100vh',
@@ -40,7 +60,7 @@ export default function StandaloneGuard({ children }: { children: React.ReactNod
         textAlign: 'center',
         fontFamily: 'Arial, sans-serif'
       }}>
-        <h1 style={{ fontSize: '32px', marginBottom: '16px' }}>Akses Ditolak</h1>
+        <h1 style={{ fontSize: '36px', marginBottom: '16px' }}>Akses Ditolak</h1>
         <p style={{ fontSize: '18px', maxWidth: '500px', lineHeight: 1.6 }}>
           Aplikasi ini <strong>hanya dapat digunakan</strong> melalui aplikasi yang sudah diinstall (APK).
         </p>
