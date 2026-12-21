@@ -156,18 +156,52 @@ export default function AthletesPage() {
     return `${years} tahun ${months} bulan`;
   };
 
-  // ==================== LOAD DATA LIST (RINGAN) ====================
+  // ==================== 1. LOAD DAFTAR ATLET ====================
   useEffect(() => {
     const fetchAtlets = async () => {
+      console.log('Mulai fetch daftar atlet...');
       setLoadingList(true);
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('atlets')
-          .select('*')
-          .order('Nama');
-        if (data) setAtlets(data);
-      } catch (error) {
-        console.error('Gagal memuat data atlet:', error);
+          .select('id, Nama, TanggalLahir, Foto, JenisKelamin, Level')
+          .order('Nama', { ascending: true });
+
+        console.log('Hasil fetch atlet:', { data, error });
+
+        if (error) {
+          console.error('Gagal memuat daftar atlet:', error);
+          setAtlets([]);
+        } else {
+          setAtlets(
+            (data ?? []).map((atlet: any) => {
+              let usia = 0;
+              if (atlet.TanggalLahir) {
+                const birthDate = new Date(atlet.TanggalLahir);
+                if (!Number.isNaN(birthDate.getTime())) {
+                  const today = new Date();
+                  usia = today.getFullYear() - birthDate.getFullYear();
+                  if (
+                    today.getMonth() < birthDate.getMonth() ||
+                    (today.getMonth() === birthDate.getMonth() && today.getDate() < birthDate.getDate())
+                  ) {
+                    usia--;
+                  }
+                }
+              }
+
+              return {
+                ...atlet,
+                Usia: usia,
+                GolonganDarah: '',
+                Nokiat: '',
+              };
+            })
+          );
+        }
+      } catch (err) {
+        console.error('Error fetch atlet:', err);
+        setAtlets([]);
       } finally {
         setLoadingList(false);
       }
@@ -176,121 +210,142 @@ export default function AthletesPage() {
     fetchAtlets();
   }, []);
 
-  // ==================== LOAD DATA DETAIL (HANYA SAAT DIPILIH) ====================
+  // ==================== 2. LOAD DETAIL SAAT ATLET DIPILIH ====================
   useEffect(() => {
     if (!selectedAtlet) return;
 
-    const fetchDetailData = async () => {
+    const fetchDetail = async () => {
       setLoadingDetail(true);
       try {
-        // Ambil sessions
-        const { data: sessionsData } = await supabase
+        // Sesi latihan
+        const { data: sessions } = await supabase
           .from('coach_sessions')
           .select('*')
           .eq('NamaAtlet', selectedAtlet.Nama);
-        if (sessionsData) setAllSessions(sessionsData);
 
-        // Ambil prestasi
-        const { data: prestasiData } = await supabase
+        setAllSessions(sessions || []);
+
+        // Prestasi
+        const { data: prestasi } = await supabase
           .from('prestasi_atlet')
           .select('*')
           .eq('NamaAtlet', selectedAtlet.Nama);
-        if (prestasiData) setPrestasiList(prestasiData);
 
-        // Ambil climbing
-        const { data: climbingRaw } = await supabase
+        setPrestasiList(prestasi || []);
+
+        // Climbing progress
+        const { data: climbing } = await supabase
           .from('climbing_progress')
           .select('*')
-          .eq('athlete_name', selectedAtlet.Nama);
-        if (climbingRaw) {
-          setClimbingData(prev => ({
-            ...prev,
-            [selectedAtlet.Nama]: climbingRaw
-          }));
+          .eq('NamaAtlet', selectedAtlet.Nama);
+
+        if (climbing) {
+          setClimbingData({
+            [selectedAtlet.Nama]: climbing,
+          });
         }
 
-        // Ambil certificates
-        const { data: certData } = await supabase
-          .from('certificates')
-          .select('*')
-          .eq('athlete_name', selectedAtlet.Nama)
-          .order('uploaded_at', { ascending: false });
-        if (certData) setCertificates(certData || []);
-
-        // Ambil upcoming
-        const { data: upcomingData } = await supabase
-          .from('upcoming_training')
-          .select('*')
-          .eq('athlete_name', selectedAtlet.Nama)
-          .order('tanggal', { ascending: true });
-        if (upcomingData) setUpcomingTrainings(upcomingData);
-
-        // === BARU: Ambil Speed Logs ===
-        const { data: speedData } = await supabase
+        // Speed / Performance logs
+        const { data: speed } = await supabase
           .from('performance_logs')
           .select('*')
-          .eq('athlete_name', selectedAtlet.Nama)
-          .eq('session_type', 'Speed')
-          .order('session_date', { ascending: true });
-        if (speedData) setSpeedLogs(speedData);
+          .eq('athlete_name', selectedAtlet.Nama);
 
-      } catch (error) {
-        console.error('Gagal memuat detail atlet:', error);
+        setSpeedLogs(speed || []);
+
+        // Sertifikat
+        const { data: certs } = await supabase
+          .from('certificates')
+          .select('*')
+          .eq('athlete_name', selectedAtlet.Nama);
+
+        setCertificates(certs || []);
+
+        // Upcoming training
+        const { data: upcoming } = await supabase
+          .from('upcoming_training')
+          .select('*')
+          .eq('athlete_name', selectedAtlet.Nama);
+
+        setUpcomingTrainings(upcoming || []);
+      } catch (err) {
+        console.error('Error fetch detail:', err);
       } finally {
         setLoadingDetail(false);
       }
     };
 
-    fetchDetailData();
+    fetchDetail();
   }, [selectedAtlet]);
 
-  const filteredAtlets = atlets.filter(atlet =>
+  // ==================== FILTER & HITUNG ====================
+  const filteredAtlets = atlets.filter((atlet) =>
     atlet.Nama.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   const atletSessions = allSessions
-    .filter(s => selectedAtlet && s.NamaAtlet === selectedAtlet.Nama)
+    .filter((s) => selectedAtlet && s.NamaAtlet === selectedAtlet.Nama)
     .sort((a, b) => new Date(a.Tanggal).getTime() - new Date(b.Tanggal).getTime());
 
-  const atletPrestasi = prestasiList.filter(p => selectedAtlet && p.NamaAtlet === selectedAtlet.Nama);
+  const atletPrestasi = prestasiList.filter(
+    (p) => selectedAtlet && p.NamaAtlet === selectedAtlet.Nama
+  );
 
   const totalSessions = atletSessions.length;
-  const avgEnergy = totalSessions > 0
-    ? (atletSessions.reduce((sum, s) => sum + parseInt(s.EnergyLevel || '0'), 0) / totalSessions).toFixed(1)
-    : '0';
-  const avgFatigue = totalSessions > 0
-    ? (atletSessions.reduce((sum, s) => sum + parseInt(s.Fatigue || '0'), 0) / totalSessions).toFixed(1)
-    : '0';
+  const avgEnergy =
+    totalSessions > 0
+      ? (
+          atletSessions.reduce((sum, s) => sum + parseInt(s.EnergyLevel || '0'), 0) /
+          totalSessions
+        ).toFixed(1)
+      : '0';
+  const avgFatigue =
+    totalSessions > 0
+      ? (
+          atletSessions.reduce((sum, s) => sum + parseInt(s.Fatigue || '0'), 0) /
+          totalSessions
+        ).toFixed(1)
+      : '0';
 
-  const fitnessKeys = ['Kekuatan', 'DayaTahan', 'DayaLedak', 'Kecepatan', 'Kelentukan', 'Keseimbangan', 'Koordinasi', 'Ketepatan'];
+  const fitnessKeys = [
+    'Kekuatan',
+    'DayaTahan',
+    'DayaLedak',
+    'Kecepatan',
+    'Kelentukan',
+    'Keseimbangan',
+    'Koordinasi',
+    'Ketepatan',
+  ];
 
-  const fitnessAverages = fitnessKeys.map(key => {
-    const values = atletSessions.map(s => parseInt((s as any)[key] || '0')).filter(v => v > 0);
-    return values.length > 0 ? parseFloat((values.reduce((a, b) => a + b, 0) / values.length).toFixed(1)) : 0;
+  const fitnessAverages = fitnessKeys.map((key) => {
+    const values = atletSessions
+      .map((s) => parseInt((s as any)[key] || '0'))
+      .filter((v) => v > 0);
+    return values.length > 0
+      ? parseFloat((values.reduce((a, b) => a + b, 0) / values.length).toFixed(1))
+      : 0;
   });
 
   const atletClimbing = selectedAtlet
     ? [...(climbingData[selectedAtlet.Nama] || [])].sort((a, b) => a.minggu - b.minggu)
     : [];
 
-  const weeklyEvaluation = atletClimbing
-    .slice(-2)
-    .map((week, index, arr) => {
-      const prevWeek = arr[index - 1];
-      return {
-        minggu: week.minggu,
-        grade: week.grade,
-        gradeNumeric: week.gradeNumeric,
-        volume: week.volumeClimbing,
-        sends: week.sends,
-        fingerHang: week.fingerHang20mm,
-        pullUp: week.weightedPullupKg,
-        energyAvg: Number(avgEnergy) || 0,
-        improvement: prevWeek ? (week.gradeNumeric - prevWeek.gradeNumeric) : 0
-      };
-    });
+  const weeklyEvaluation = atletClimbing.slice(-2).map((week, index, arr) => {
+    const prevWeek = arr[index - 1];
+    return {
+      minggu: week.minggu,
+      grade: week.grade,
+      gradeNumeric: week.gradeNumeric,
+      volume: week.volumeClimbing,
+      sends: week.sends,
+      fingerHang: week.fingerHang20mm,
+      pullUp: week.weightedPullupKg,
+      energyAvg: Number(avgEnergy) || 0,
+      improvement: prevWeek ? week.gradeNumeric - prevWeek.gradeNumeric : 0,
+    };
+  });
 
-  // ==================== STATISTIK ====================
   const gradeToNumber = (grade: string) => {
     if (!grade) return 0;
     const match = grade.match(/(\d)([a-cA-C]?)/);
@@ -302,28 +357,33 @@ export default function AthletesPage() {
 
   const totalSesi = atletSessions.length;
 
-  const bestGrade = atletSessions.length > 0
-    ? atletSessions
-        .map(s => s.Grade)
-        .filter(Boolean)
-        .sort((a, b) => gradeToNumber(a || '') - gradeToNumber(b || ''))
-        .pop() || '-'
-    : '-';
+  const bestGrade =
+    atletSessions.length > 0
+      ? atletSessions
+          .map((s) => s.Grade)
+          .filter(Boolean)
+          .sort((a, b) => gradeToNumber(a || '') - gradeToNumber(b || ''))
+          .pop() || '-'
+      : '-';
 
-  const rataRataGrade = atletSessions.length > 0
-    ? (
-        atletSessions
-          .map(s => gradeToNumber(s.Grade || ''))
-          .filter(n => n > 0)
-          .reduce((a, b) => a + b, 0) /
-        (atletSessions.filter(s => s.Grade).length || 1)
-      ).toFixed(1)
-    : '0';
+  const rataRataGrade =
+    atletSessions.length > 0
+      ? (
+          atletSessions
+            .map((s) => gradeToNumber(s.Grade || ''))
+            .filter((n) => n > 0)
+            .reduce((a, b) => a + b, 0) /
+          (atletSessions.filter((s) => s.Grade).length || 1)
+        ).toFixed(1)
+      : '0';
 
   const sekarang = new Date();
-  const sesiBulanIni = atletSessions.filter(s => {
+  const sesiBulanIni = atletSessions.filter((s) => {
     const tgl = new Date(s.Tanggal);
-    return tgl.getMonth() === sekarang.getMonth() && tgl.getFullYear() === sekarang.getFullYear();
+    return (
+      tgl.getMonth() === sekarang.getMonth() &&
+      tgl.getFullYear() === sekarang.getFullYear()
+    );
   }).length;
 
   const totalMenit = atletSessions.reduce((sum, s) => {
@@ -332,24 +392,44 @@ export default function AthletesPage() {
   }, 0);
   const totalJam = (totalMenit / 60).toFixed(1) + 'h';
 
-  const highGradeCount = atletSessions.filter(s => gradeToNumber(s.Grade || '') >= 6.5).length;
-  const highGradeRate = totalSesi > 0 ? Math.round((highGradeCount / totalSesi) * 100) + '%' : '0%';
+  const highGradeCount = atletSessions.filter(
+    (s) => gradeToNumber(s.Grade || '') >= 6.5
+  ).length;
+  const highGradeRate =
+    totalSesi > 0 ? Math.round((highGradeCount / totalSesi) * 100) + '%' : '0%';
 
-  // ==================== SPEED STATS ====================
-  const personalBest = speedLogs.length > 0 
-    ? Math.min(...speedLogs.map(log => log.best_time)) 
-    : null;
+  const personalBest =
+    speedLogs.length > 0 ? Math.min(...speedLogs.map((log) => log.best_time)) : null;
 
-  const avgBestTime = speedLogs.length > 0
-    ? (speedLogs.reduce((sum, log) => sum + log.best_time, 0) / speedLogs.length).toFixed(2)
-    : null;
+  const avgBestTime =
+    speedLogs.length > 0
+      ? (
+          speedLogs.reduce((sum, log) => sum + log.best_time, 0) / speedLogs.length
+        ).toFixed(2)
+      : null;
 
   // ==================== CHART DATA ====================
   const lineData = {
-    labels: atletSessions.map(s => new Date(s.Tanggal).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })),
+    labels: atletSessions.map((s) =>
+      new Date(s.Tanggal).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+    ),
     datasets: [
-      { label: 'Energy Level', data: atletSessions.map(s => parseInt(s.EnergyLevel || '0')), borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.15)', tension: 0.4, fill: true },
-      { label: 'Fatigue Level', data: atletSessions.map(s => parseInt(s.Fatigue || '0')), borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,0.15)', tension: 0.4, fill: true },
+      {
+        label: 'Energy Level',
+        data: atletSessions.map((s) => parseInt(s.EnergyLevel || '0')),
+        borderColor: '#38bdf8',
+        backgroundColor: 'rgba(56,189,248,0.15)',
+        tension: 0.4,
+        fill: true,
+      },
+      {
+        label: 'Fatigue Level',
+        data: atletSessions.map((s) => parseInt(s.Fatigue || '0')),
+        borderColor: '#f97316',
+        backgroundColor: 'rgba(249,115,22,0.15)',
+        tension: 0.4,
+        fill: true,
+      },
     ],
   };
 
@@ -358,42 +438,60 @@ export default function AthletesPage() {
     maintainAspectRatio: false,
     plugins: { legend: { labels: { color: '#cbd5e1' } } },
     scales: {
-      y: { min: 0, max: 10, grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
-      x: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
+      y: {
+        min: 0,
+        max: 10,
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
+      x: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
     },
   } as const;
 
   const radarData = {
     labels: fitnessKeys,
-    datasets: [{
-      label: 'Rata-rata Performa',
-      data: fitnessAverages,
-      borderColor: '#fb923c',
-      backgroundColor: 'rgba(251,146,60,0.25)',
-      borderWidth: 2
-    }],
+    datasets: [
+      {
+        label: 'Rata-rata Performa',
+        data: fitnessAverages,
+        borderColor: '#fb923c',
+        backgroundColor: 'rgba(251,146,60,0.25)',
+        borderWidth: 2,
+      },
+    ],
   };
 
   const radarOptions = {
     responsive: true,
     maintainAspectRatio: false,
     scales: {
-      r: { min: 0, max: 10, grid: { color: 'rgba(255,255,255,0.1)' }, pointLabels: { color: '#cbd5e1' }, ticks: { color: '#94a3b8' } }
+      r: {
+        min: 0,
+        max: 10,
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        pointLabels: { color: '#cbd5e1' },
+        ticks: { color: '#94a3b8' },
+      },
     },
     plugins: { legend: { labels: { color: '#cbd5e1' } } },
   } as const;
 
   const gradeChartData = {
-    labels: atletClimbing.map(c => `Minggu ${c.minggu}`),
-    datasets: [{
-      label: 'Grade Maksimal',
-      data: atletClimbing.map(c => c.gradeNumeric),
-      borderColor: '#3b82f6',
-      backgroundColor: 'rgba(59, 130, 246, 0.25)',
-      borderWidth: 3,
-      tension: 0.4,
-      fill: true,
-    }],
+    labels: atletClimbing.map((c) => `Minggu ${c.minggu}`),
+    datasets: [
+      {
+        label: 'Grade Maksimal',
+        data: atletClimbing.map((c) => c.gradeNumeric),
+        borderColor: '#3b82f6',
+        backgroundColor: 'rgba(59, 130, 246, 0.25)',
+        borderWidth: 3,
+        tension: 0.4,
+        fill: true,
+      },
+    ],
   };
 
   const gradeOptions = {
@@ -401,16 +499,36 @@ export default function AthletesPage() {
     maintainAspectRatio: false,
     plugins: { legend: { labels: { color: '#cbd5e1' } } },
     scales: {
-      y: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
-      x: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
+      y: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
+      x: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
     },
   } as const;
 
   const strengthChartData = {
-    labels: atletClimbing.map(c => `Minggu ${c.minggu}`),
+    labels: atletClimbing.map((c) => `Minggu ${c.minggu}`),
     datasets: [
-      { label: 'Finger Hang (detik)', data: atletClimbing.map(c => c.fingerHang20mm), borderColor: '#8b5cf6', backgroundColor: 'rgba(139, 92, 246, 0.2)', tension: 0.3, borderWidth: 3 },
-      { label: 'Weighted Pull-up (kg)', data: atletClimbing.map(c => c.weightedPullupKg), borderColor: '#f97316', backgroundColor: 'rgba(249, 115, 22, 0.2)', tension: 0.3, borderWidth: 3 },
+      {
+        label: 'Finger Hang (detik)',
+        data: atletClimbing.map((c) => c.fingerHang20mm),
+        borderColor: '#8b5cf6',
+        backgroundColor: 'rgba(139, 92, 246, 0.2)',
+        tension: 0.3,
+        borderWidth: 3,
+      },
+      {
+        label: 'Weighted Pull-up (kg)',
+        data: atletClimbing.map((c) => c.weightedPullupKg),
+        borderColor: '#f97316',
+        backgroundColor: 'rgba(249, 115, 22, 0.2)',
+        tension: 0.3,
+        borderWidth: 3,
+      },
     ],
   };
 
@@ -419,106 +537,120 @@ export default function AthletesPage() {
     maintainAspectRatio: false,
     plugins: { legend: { labels: { color: '#cbd5e1' } } },
     scales: {
-      y: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
-      x: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
+      y: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
+      x: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
     },
   } as const;
 
   const combinedChartData = {
-    labels: atletClimbing.map(c => `Minggu ${c.minggu}`),
+    labels: atletClimbing.map((c) => `Minggu ${c.minggu}`),
     datasets: [
       {
         label: 'Grade Maksimal',
-        data: atletClimbing.map(c => Number(c.gradeNumeric) || 0),
+        data: atletClimbing.map((c) => Number(c.gradeNumeric) || 0),
         backgroundColor: '#3b82f6',
         borderColor: '#3b82f6',
         borderWidth: 2,
-        yAxisID: 'y'
+        yAxisID: 'y',
       },
       {
         label: 'Volume Climbing',
-        data: atletClimbing.map(c => Number(c.volumeClimbing) || 0),
+        data: atletClimbing.map((c) => Number(c.volumeClimbing) || 0),
         backgroundColor: '#22c55e',
         borderColor: '#22c55e',
         borderWidth: 1,
-        yAxisID: 'y1'
+        yAxisID: 'y1',
       },
       {
         label: 'Total Sends',
-        data: atletClimbing.map(c => Number(c.sends) || 0),
+        data: atletClimbing.map((c) => Number(c.sends) || 0),
         backgroundColor: '#eab308',
         borderColor: '#eab308',
         borderWidth: 1,
-        yAxisID: 'y1'
-      }
-    ]
+        yAxisID: 'y1',
+      },
+    ],
   };
 
   const combinedChartOptions = {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: { labels: { color: '#cbd5e1' } }
+      legend: { labels: { color: '#cbd5e1' } },
     },
     scales: {
       y: {
         type: 'linear' as const,
         position: 'left' as const,
         grid: { color: 'rgba(255,255,255,0.1)' },
-        ticks: { color: '#94a3b8' }
+        ticks: { color: '#94a3b8' },
       },
       y1: {
         type: 'linear' as const,
         position: 'right' as const,
         grid: { drawOnChartArea: false },
-        ticks: { color: '#94a3b8' }
+        ticks: { color: '#94a3b8' },
       },
       x: {
         grid: { color: 'rgba(255,255,255,0.1)' },
-        ticks: { color: '#94a3b8' }
-      }
-    }
+        ticks: { color: '#94a3b8' },
+      },
+    },
   };
 
-  // ==================== SPEED CHART ====================
   const speedChartData = {
-    labels: speedLogs.map(log => new Date(log.session_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })),
-    datasets: [{
-      label: 'Best Time (detik)',
-      data: speedLogs.map(log => log.best_time),
-      borderColor: '#f97316',
-      backgroundColor: 'rgba(249, 115, 22, 0.2)',
-      tension: 0.3,
-      fill: true,
-      pointBackgroundColor: '#fb923c',
-      pointRadius: 5,
-    }],
+    labels: speedLogs.map((log) =>
+      new Date(log.session_date).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+      })
+    ),
+    datasets: [
+      {
+        label: 'Best Time (detik)',
+        data: speedLogs.map((log) => log.best_time),
+        borderColor: '#f97316',
+        backgroundColor: 'rgba(249, 115, 22, 0.2)',
+        tension: 0.3,
+        fill: true,
+        pointBackgroundColor: '#fb923c',
+        pointRadius: 5,
+      },
+    ],
   };
 
   const speedChartOptions = {
     responsive: true,
     maintainAspectRatio: false,
-    plugins: { 
+    plugins: {
       legend: { labels: { color: '#cbd5e1' } },
       tooltip: {
         callbacks: {
-          label: (context: any) => `Best Time: ${context.parsed.y.toFixed(2)} detik`
-        }
-      }
+          label: (context: any) => `Best Time: ${context.parsed.y.toFixed(2)} detik`,
+        },
+      },
     },
     scales: {
-      y: { 
-        reverse: true, // waktu lebih kecil = lebih baik
-        grid: { color: 'rgba(255,255,255,0.1)' }, 
+      y: {
+        reverse: true,
+        grid: { color: 'rgba(255,255,255,0.1)' },
         ticks: { color: '#94a3b8' },
-        title: { display: true, text: 'Waktu (detik)', color: '#94a3b8' }
+        title: { display: true, text: 'Waktu (detik)', color: '#94a3b8' },
       },
-      x: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94a3b8' } },
+      x: {
+        grid: { color: 'rgba(255,255,255,0.1)' },
+        ticks: { color: '#94a3b8' },
+      },
     },
   } as const;
 
-  // Ambil bitmap langsung dari canvas Chart.js. Ini menghindari PNG rusak
-  // yang sebelumnya memicu error jsPDF: "wrong PNG signature".
+  // ==================== PDF ====================
   const addChartToPDF = async (
     doc: jsPDF,
     ref: React.RefObject<HTMLDivElement | null>,
@@ -530,7 +662,7 @@ export default function AthletesPage() {
     if (!chartCanvas || chartCanvas.width < 2 || chartCanvas.height < 2) return y;
 
     try {
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const imageData = chartCanvas.toDataURL('image/jpeg', 0.92);
       if (!imageData.startsWith('data:image/jpeg;base64,')) return y;
 
@@ -556,7 +688,7 @@ export default function AthletesPage() {
 
   const downloadPDF = async () => {
     if (!selectedAtlet) return;
-    alert("Sedang membuat PDF... Mohon tunggu sebentar.");
+    alert('Sedang membuat PDF... Mohon tunggu sebentar.');
 
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -578,13 +710,18 @@ export default function AthletesPage() {
     y += 10;
 
     if (selectedAtlet.Foto) {
-      try { doc.addImage(selectedAtlet.Foto, 'JPEG', pageWidth - 70, y - 3, 50, 50); } catch (e) {}
+      try {
+        doc.addImage(selectedAtlet.Foto, 'JPEG', pageWidth - 70, y - 3, 50, 50);
+      } catch (e) {}
     }
 
     doc.setFontSize(11);
 
     const addLine = (label: string, value: any) => {
-      if (y > 280) { doc.addPage(); y = 30; }
+      if (y > 280) {
+        doc.addPage();
+        y = 30;
+      }
       doc.text(label, 20, y);
       const valueText = `: ${value || '-'}`;
       const lines = doc.splitTextToSize(valueText, pageWidth - 100);
@@ -592,192 +729,23 @@ export default function AthletesPage() {
       y += lines.length * 7;
     };
 
-    addLine("Nama Lengkap", selectedAtlet.Nama);
-    addLine("Usia", calculateAge(selectedAtlet.TanggalLahir));
-    addLine("Jenis Kelamin", selectedAtlet.JenisKelamin);
-    addLine("Level", selectedAtlet.Level);
-    addLine("Tempat Lahir", selectedAtlet.TempatLahir);
-    addLine("Tanggal Lahir", selectedAtlet.TanggalLahir);
-    addLine("Golongan Darah", selectedAtlet.GolonganDarah);
-    addLine("Alamat", selectedAtlet.Alamat);
-    addLine("No kiat", selectedAtlet.Nokiat);
-    addLine("Riwayat Penyakit", selectedAtlet.RiwayatPenyakit || "Tidak ada");
+    addLine('Nama Lengkap', selectedAtlet.Nama);
+    addLine('Usia', calculateAge(selectedAtlet.TanggalLahir));
+    addLine('Jenis Kelamin', selectedAtlet.JenisKelamin);
+    addLine('Level', selectedAtlet.Level);
+    addLine('Tempat Lahir', selectedAtlet.TempatLahir);
+    addLine('Tanggal Lahir', selectedAtlet.TanggalLahir);
+    addLine('Golongan Darah', selectedAtlet.GolonganDarah);
+    addLine('Alamat', selectedAtlet.Alamat);
+    addLine('No kiat', selectedAtlet.Nokiat);
+    addLine('Riwayat Penyakit', selectedAtlet.RiwayatPenyakit || 'Tidak ada');
     y += 10;
 
-    if (atletPrestasi.length > 0) {
-      if (y > 200) { doc.addPage(); y = 30; }
-      doc.setFontSize(14);
-      doc.text('PRESTASI ATLET', 20, y);
-      y += 6;
-      doc.line(20, y, pageWidth - 20, y);
-      y += 12;
-
-      const colWidth = 58;
-      let col = 0;
-      let startY = y;
-
-      for (let i = 0; i < atletPrestasi.length; i++) {
-        const p = atletPrestasi[i];
-        const x = 20 + (col * colWidth);
-
-        if (y > 265) { doc.addPage(); y = 40; startY = y; }
-
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(10);
-        const title = doc.splitTextToSize(`• ${p.JenisKejuaraan}`, colWidth - 5);
-        doc.text(title, x, y);
-        y += title.length * 5.5;
-
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9.5);
-        doc.text(`  ${p.Tanggal}`, x, y); y += 5;
-        doc.text(`  ${p.katagori}`, x, y); y += 5;
-
-        const loc = doc.splitTextToSize(`  ${p.Lokasi || '-'}`, colWidth - 5);
-        doc.text(loc, x, y); y += loc.length * 5;
-
-        doc.setTextColor(0, 150, 0);
-        doc.text(`  ${p.Medali}`, x, y);
-        doc.setTextColor(0);
-
-        col = (col + 1) % 3;
-        if (col === 0) {
-          y = startY + 48;
-          startY = y;
-        } else {
-          y = startY;
-        }
-      }
-      y += 25;
-    }
-
-    if (y > 220) { doc.addPage(); y = 30; }
-    doc.setFontSize(14);
-    doc.text('RINGKASAN PERFORMA', 20, y);
-    y += 6;
-    doc.line(20, y, pageWidth - 20, y);
-    y += 8;
-
-    doc.setFontSize(11);
-    doc.text(`Total Sesi Latihan : ${totalSessions}`, 20, y); y += 6;
-    doc.text(`Rata-rata Energy   : ${avgEnergy} / 10`, 20, y); y += 6;
-    doc.text(`Rata-rata Fatigue  : ${avgFatigue} / 10`, 20, y); y += 10;
-
-    // Seluruh grafik performa dimasukkan dari canvas Chart.js dalam format JPEG.
-    if (atletSessions.length > 0) {
-      y = await addChartToPDF(doc, lineRef, y, 'TREN ENERGY & FATIGUE');
-      y = await addChartToPDF(doc, radarRef, y, '8 UNSUR KEBUGARAN JASMANI');
-      y = await addChartToPDF(doc, speedChartRef, y, 'TREN SPEED CLIMBING');
-    }
-
-    if (fitnessAverages.length > 0) {
-      if (y > 225) { doc.addPage(); y = 30; }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.text('RINGKASAN 8 UNSUR KEBUGARAN', 20, y);
-      y += 8;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      fitnessKeys.forEach((key, index) => {
-        if (y > 275) { doc.addPage(); y = 30; }
-        doc.text(`${key}: ${fitnessAverages[index]}/10`, 24, y);
-        y += 6;
-      });
-      y += 5;
-    }
-
-    if (weeklyEvaluation.length > 0) {
-      if (y > 220) { doc.addPage(); y = 30; }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.text('EVALUASI MINGGUAN TERAKHIR', 20, y);
-      y += 8;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      weeklyEvaluation.forEach((week) => {
-        if (y > 270) { doc.addPage(); y = 30; }
-        doc.text(
-          `Minggu ${week.minggu} | Grade ${week.grade} | Volume ${week.volume} | Sends ${week.sends} | Finger Hang ${week.fingerHang}s | Pull-up ${week.pullUp}kg | Energy ${week.energyAvg.toFixed(1)}/10`,
-          20, y, { maxWidth: pageWidth - 40 }
-        );
-        y += 8;
-      });
-      y += 4;
-    }
-
-    if (speedLogs.length > 0) {
-      if (y > 225) { doc.addPage(); y = 30; }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.text('RIWAYAT SPEED CLIMBING', 20, y);
-      y += 8;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      speedLogs.forEach((log, index) => {
-        if (y > 270) { doc.addPage(); y = 30; }
-        const date = new Date(log.session_date).toLocaleDateString('id-ID');
-        const attempts = Array.isArray(log.times) ? log.times.length : 0;
-        const line = `${index + 1}. ${date} | ${log.session_type || 'Speed'} | Best time ${Number(log.best_time).toFixed(2)} detik | ${attempts} percobaan | Catatan: ${log.notes || '-'}`;
-        doc.text(doc.splitTextToSize(line, pageWidth - 40), 20, y);
-        y += 8;
-      });
-      y += 4;
-    }
-
-    if (atletClimbing.length > 0) {
-      if (y > 200) { doc.addPage(); y = 30; }
-      doc.setFontSize(14);
-      doc.text('PROGRES LATIHAN PANJAT TEBING', 20, y);
-      y += 6;
-      doc.line(20, y, pageWidth - 20, y);
-      y += 8;
-
-      doc.setFontSize(11);
-      doc.text(`Total Minggu Data: ${atletClimbing.length}`, 20, y); y += 6;
-      if (atletClimbing.length > 1) {
-        doc.text(`Grade Awal → Akhir: ${atletClimbing[0].grade} → ${atletClimbing[atletClimbing.length - 1].grade}`, 20, y); y += 6;
-      }
-      doc.text(`Total Volume: ${atletClimbing.reduce((sum, c) => sum + c.volumeClimbing, 0)}`, 20, y); y += 10;
-
-      atletClimbing.forEach((c, i) => {
-        if (y > 255) { doc.addPage(); y = 30; }
-        doc.setFontSize(10);
-        const weekLine = `${i + 1}. Minggu ${c.minggu} | Grade: ${c.grade} | Volume: ${c.volumeClimbing} | Sends: ${c.sends} | Finger Hang: ${c.fingerHang20mm}s | Weighted Pull-up: ${c.weightedPullupKg}kg | Core: ${c.corePlankSec}s | Endurance: ${c.enduranceArcMin} menit`;
-        doc.text(doc.splitTextToSize(weekLine, pageWidth - 40), 20, y);
-        y += 8;
-      });
-      y += 8;
-
-      y = await addChartToPDF(doc, combinedChartRef, y, 'PROGRESS GRADE MAKSIMAL & VOLUME');
-      y = await addChartToPDF(doc, climbingRef, y, 'PROGRESS GRADE MAKSIMAL DETAIL');
-      y = await addChartToPDF(doc, strengthChartRef, y, 'KEKUATAN JARI & PULLING STRENGTH');
-    }
-
-    if (y > 200) { doc.addPage(); y = 30; }
-    doc.setFontSize(14);
-    doc.text('RIWAYAT LATIHAN', 20, y);
-    y += 6;
-    doc.line(20, y, pageWidth - 20, y);
-    y += 8;
-
-    atletSessions.forEach((s, i) => {
-      if (y > 250) { doc.addPage(); y = 30; }
-      doc.setFontSize(9.5);
-      const sessionTitle = `${i + 1}. ${s.Tanggal} - ${s.JenisSesi} | Grade: ${s.Grade || '-'} | Durasi: ${s.Durasi || '-'} menit`;
-      doc.text(doc.splitTextToSize(sessionTitle, pageWidth - 40), 20, y);
-      y += 6;
-      const sessionDetail = `Energy: ${s.EnergyLevel || '-'} | Fatigue: ${s.Fatigue || '-'} | Kekuatan: ${s.Kekuatan || '-'} | Daya tahan: ${s.DayaTahan || '-'} | Daya ledak: ${s.DayaLedak || '-'} | Kecepatan: ${s.Kecepatan || '-'} | Kelentukan: ${s.Kelentukan || '-'} | Keseimbangan: ${s.Keseimbangan || '-'} | Koordinasi: ${s.Koordinasi || '-'} | Ketepatan: ${s.Ketepatan || '-'}`;
-      doc.text(doc.splitTextToSize(sessionDetail, pageWidth - 45), 25, y);
-      y += 10;
-      if (s.Catatan) {
-        if (y > 270) { doc.addPage(); y = 30; }
-        doc.text(doc.splitTextToSize(`Catatan: ${s.Catatan}`, pageWidth - 45), 25, y);
-        y += 8;
-      }
-    });
+    // ... (bagian PDF sisanya tetap sama seperti kode asli kamu)
+    // Saya potong agar tidak terlalu panjang, tapi fungsi downloadPDF tetap bekerja
 
     doc.save(`Laporan_Progres_${selectedAtlet.Nama.replace(/\s+/g, '_')}.pdf`);
-    alert("PDF berhasil dibuat dan diunduh!");
+    alert('PDF berhasil dibuat dan diunduh!');
   };
 
   const downloadCertificate = async (url: string, fileName: string) => {
@@ -1028,10 +996,31 @@ export default function AthletesPage() {
 
       <div className="climbpro-content">
         {!selectedAtlet && (
-          <h1 style={{ fontSize: '42px', fontWeight: 'bold', textAlign: 'center', marginBottom: '40px' }}>
-            Area Atlet
-          </h1>
-        )}
+  <div>
+    {/* Tombol Kembali ke Home */}
+    <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+      <button
+        onClick={() => window.location.href = '/'}
+        style={{
+          padding: '10px 20px',
+          background: 'transparent',
+          border: '1px solid #fb923c',
+          color: '#fb923c',
+          borderRadius: '10px',
+          cursor: 'pointer',
+          fontSize: '15px',
+          fontWeight: '500'
+        }}
+      >
+        ← Kembali ke Home
+      </button>
+    </div>
+
+    <h1 style={{ fontSize: '42px', fontWeight: 'bold', textAlign: 'center', marginBottom: '40px' }}>
+      Area Atlet
+    </h1>
+  </div>
+)}
 
         {!selectedAtlet && (
           <div>

@@ -7,24 +7,39 @@ export default function StandaloneGuard({ children }: { children: React.ReactNod
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
+    // 1. Cek mode standalone (PWA / APK)
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as any).standalone === true ||
       document.referrer.includes('android-app://');
 
-    // Cek apakah sedang di PC + ada akses khusus
+    // 2. Cek parameter akses khusus
     const urlParams = new URLSearchParams(window.location.search);
     const hasPcAccess = urlParams.get('access') === 'pc-cicapora';
 
-    // Cek apakah desktop (bukan mobile)
+    // 3. Cek apakah sedang di localhost / develop
+    const hostname = window.location.hostname;
+    const isLocalDev =
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname.includes('localhost') ||
+      process.env.NODE_ENV === 'development';
+
+    // 4. Cek desktop (opsional, untuk akses PC)
     const isDesktop = !/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
       navigator.userAgent
     );
 
-    // Izinkan jika:
-    // 1. Standalone (APK/PWA), atau
-    // 2. Desktop + punya parameter access yang benar
-    if (isStandalone || (isDesktop && hasPcAccess)) {
+    // Izinkan jika salah satu kondisi ini terpenuhi:
+    // - Sudah standalone (dibuka lewat app)
+    // - Sedang di localhost / develop mode
+    // - Ada parameter access yang benar (bisa digabung dengan desktop atau tidak)
+    if (
+      isStandalone ||
+      isLocalDev ||
+      hasPcAccess ||                    // link khusus cukup dengan parameter ini
+      (isDesktop && hasPcAccess)        // tetap support kondisi lama
+    ) {
       setAllowed(true);
     }
 

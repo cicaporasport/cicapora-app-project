@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib//supabase';
 
 type TrainingSession = {
   id: number;
@@ -80,7 +80,7 @@ export default function CoachPage() {
   const [formPrestasi, setFormPrestasi] = useState({
     NamaAtlet: '', JenisKejuaraan: '', katagori: '', Tanggal: '', Lokasi: '', Medali: ''
   });
-
+  
   const [selectedAthleteForCert, setSelectedAthleteForCert] = useState('');
   const [certificateName, setCertificateName] = useState('');
   const [certificateFile, setCertificateFile] = useState<File | null>(null);
@@ -100,38 +100,52 @@ export default function CoachPage() {
   const [upcomingTrainings, setUpcomingTrainings] = useState<any[]>([]);
 
   // Speed
+  const [performanceLogs, setPerformanceLogs] = useState<any[]>([]);
   const [speedDate, setSpeedDate] = useState('');
   const [climbTimes, setClimbTimes] = useState<string[]>(['']);
   const [speedNotes, setSpeedNotes] = useState('');
   const [speedLoading, setSpeedLoading] = useState(false);
 
   const fetchAllData = async () => {
-    const { data: atletData } = await supabase.from('atlets').select('Nama');
-    if (atletData) setAtletList(atletData.map((a: any) => a.Nama));
+  const { data: atletData } = await supabase.from('atlets').select('Nama');
+  if (atletData) setAtletList(atletData.map((a: any) => a.Nama));
 
-    const { data: sessionsData } = await supabase.from('coach_sessions').select('*');
-    if (sessionsData) setSessions(sessionsData);
+  const { data: sessionsData } = await supabase.from('coach_sessions').select('*');
+  if (sessionsData) setSessions(sessionsData);
 
-    const { data: prestasiData } = await supabase.from('prestasi_atlet').select('*');
-    if (prestasiData) setPrestasiList(prestasiData);
+  const { data: prestasiData } = await supabase.from('prestasi_atlet').select('*');
+  if (prestasiData) setPrestasiList(prestasiData);
 
-    const { data: climbingRaw } = await supabase.from('climbing_progress').select('*');
-    if (climbingRaw) {
-      const grouped: Record<string, ClimbingTrainingWeek[]> = {};
-      climbingRaw.forEach((item: any) => {
-        const name = item.athlete_name;
-        if (!grouped[name]) grouped[name] = [];
-        grouped[name].push(item);
-      });
-      setClimbingData(grouped);
-    }
+  // Tambahan: Ambil data dari performance_logs
+  const { data: logsData } = await supabase
+    .from('performance_logs')
+    .select('*')
+    .order('session_date', { ascending: false });
+  if (logsData) setPerformanceLogs(logsData);
+
+  const { data: climbingRaw } = await supabase.from('climbing_progress').select('*');
+  if (climbingRaw) {
+    const grouped: Record<string, ClimbingTrainingWeek[]> = {};
+    climbingRaw.forEach((item: any) => {
+      const name = item.athlete_name;
+      if (!grouped[name]) grouped[name] = [];
+      grouped[name].push(item);
+    });
+    setClimbingData(grouped);
+  }
+};
+  useEffect(() => {
+  const savedLogin = localStorage.getItem('coachLoggedIn');
+  if (savedLogin === 'true') setIsLoggedIn(true);
+
+  // Jalankan penghapusan data lama, lalu refresh data
+  const init = async () => {
+    await deleteOldData();
+    await fetchAllData();
   };
 
-  useEffect(() => {
-    const savedLogin = localStorage.getItem('coachLoggedIn');
-    if (savedLogin === 'true') setIsLoggedIn(true);
-    fetchAllData();
-  }, []);
+  init();
+}, []);
 
   useEffect(() => {
     if (selectedAtlet) {
@@ -224,6 +238,36 @@ export default function CoachPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) setCertificateFile(e.target.files[0]);
   };
+    const deleteOldData = async () => {
+  try {
+    const twoMonthsAgo = new Date();
+    twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 2);
+    const cutoffDate = twoMonthsAgo.toISOString().split('T')[0]; // format: YYYY-MM-DD
+
+    console.log('Menghapus data sebelum:', cutoffDate);
+
+    // Hapus dari coach_sessions
+    const { error: sessionError } = await supabase
+      .from('coach_sessions')
+      .delete()
+      .lt('Tanggal', cutoffDate);
+
+    // Hapus dari performance_logs
+    const { error: logError } = await supabase
+      .from('performance_logs')
+      .delete()
+      .lt('session_date', cutoffDate);
+
+    if (sessionError) console.error('Error hapus coach_sessions:', sessionError);
+    if (logError) console.error('Error hapus performance_logs:', logError);
+
+    if (!sessionError && !logError) {
+      console.log('Data lebih dari 2 bulan berhasil dihapus');
+    }
+  } catch (err) {
+    console.error('Gagal menjalankan deleteOldData:', err);
+  }
+};
 
   const saveSession = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -547,7 +591,16 @@ export default function CoachPage() {
                     <option value="">-- Pilih Atlet --</option>
                     {atletList.map((nama, i) => <option key={i} value={nama}>{nama}</option>)}
                   </select>
+                  <input 
+                     type="text" 
+                      placeholder="Kategori" 
+                      value={formPrestasi.katagori} 
+                      onChange={(e) => setFormPrestasi({...formPrestasi, katagori: e.target.value})} 
+                      style={inputStyle} 
+                      required 
+                    />
                   <input type="text" placeholder="Jenis Kejuaraan" value={formPrestasi.JenisKejuaraan} onChange={(e) => setFormPrestasi({...formPrestasi, JenisKejuaraan: e.target.value})} style={inputStyle} />
+                  <input type="text" placeholder="Lokasi" value={formPrestasi.Lokasi } onChange={(e) => setFormPrestasi({...formPrestasi, Lokasi: e.target.value})} style={inputStyle} />
                   <input type="date" value={formPrestasi.Tanggal} onChange={(e) => setFormPrestasi({...formPrestasi, Tanggal: e.target.value})} style={inputStyle} />
                   <select value={formPrestasi.Medali} onChange={(e) => setFormPrestasi({...formPrestasi, Medali: e.target.value})} style={inputStyle}>
                     <option value="">Pilih Medali</option>
@@ -561,30 +614,89 @@ export default function CoachPage() {
             )}
 
             {activeTab === 'riwayat' && (
-              <div style={{ background: '#1e2937', padding: '30px', borderRadius: '16px' }}>
-                <h2>Riwayat Latihan</h2>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '15px' }}>
-                  {sortedDates.map(date => (
-                    <button key={date} onClick={() => setSelectedDate(selectedDate === date ? null : date)} style={{
-                      padding: '10px 18px',
-                      background: selectedDate === date ? '#22c55e' : '#334155',
-                      color: 'white',
-                      border: 'none',
-                      borderRadius: '8px',
-                      cursor: 'pointer'
-                    }}>
-                      {date} ({sessionsByDate[date].length})
-                    </button>
-                  ))}
-                </div>
-                {selectedDate && sessionsByDate[selectedDate]?.map(s => (
-                  <div key={s.id} style={{ background: '#0f172a', padding: '15px', marginTop: '10px', borderRadius: '10px' }}>
+  <div style={{ background: '#1e2937', padding: '30px', borderRadius: '16px' }}>
+    <h2>Riwayat Latihan</h2>
+
+    {/* Gabungkan semua tanggal dari kedua tabel */}
+    {(() => {
+      const allDatesSet = new Set<string>();
+
+      sessions.forEach(s => allDatesSet.add(s.Tanggal));
+      performanceLogs.forEach(log => allDatesSet.add(log.session_date));
+
+      const allDates = Array.from(allDatesSet).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+
+      return (
+        <>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '15px' }}>
+            {allDates.map(date => {
+              const sessionCount = sessions.filter(s => s.Tanggal === date).length;
+              const logCount = performanceLogs.filter(l => l.session_date === date).length;
+              const total = sessionCount + logCount;
+
+              return (
+                <button
+                  key={date}
+                  onClick={() => setSelectedDate(selectedDate === date ? null : date)}
+                  style={{
+                    padding: '10px 18px',
+                    background: selectedDate === date ? '#22c55e' : '#334155',
+                    color: 'white',
+                    border: 'none',
+                    borderRadius: '8px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {date} ({total})
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedDate && (
+            <div style={{ marginTop: '20px' }}>
+              {/* Tampilkan dari coach_sessions */}
+              {sessions
+                .filter(s => s.Tanggal === selectedDate)
+                .map(s => (
+                  <div key={`session-${s.id}`} style={{ background: '#0f172a', padding: '15px', marginTop: '10px', borderRadius: '10px' }}>
                     <strong>{s.NamaAtlet}</strong> — {s.JenisSesi}
-                    <button onClick={() => deleteSession(s.id)} style={{ float: 'right', background: '#ef4444', color: 'white', border: 'none', padding: '4px 10px', borderRadius: '6px' }}>Hapus</button>
+                    <span style={{ marginLeft: '10px', background: '#334155', padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>
+                      Program Latihan
+                    </span>
+                    <button
+                      onClick={() => deleteSession(s.id)}
+                      style={{ float: 'right', background: '#ef4444', color: 'white', border: 'none', padding: '4px 10px', borderRadius: '6px' }}
+                    >
+                      Hapus
+                    </button>
+                    {s.Catatan && <p style={{ margin: '8px 0 0', color: '#94a3b8', fontSize: '14px' }}>{s.Catatan}</p>}
                   </div>
                 ))}
-              </div>
-            )}
+
+              {/* Tampilkan dari performance_logs (Speed) */}
+              {performanceLogs
+                .filter(log => log.session_date === selectedDate)
+                .map(log => (
+                  <div key={`log-${log.id}`} style={{ background: '#0f172a', padding: '15px', marginTop: '10px', borderRadius: '10px', borderLeft: '4px solid #f97316' }}>
+                    <strong>{log.athlete_name}</strong> — Speed Climbing
+                    <span style={{ marginLeft: '10px', background: '#f97316', color: 'black', padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>
+                      Speed
+                    </span>
+                    <div style={{ marginTop: '8px', fontSize: '14px' }}>
+                      <div>Best Time: <strong>{log.best_time?.toFixed(2)} detik</strong></div>
+                      <div>Times: {Array.isArray(log.times) ? log.times.join(', ') : log.times}</div>
+                      {log.notes && <div style={{ color: '#94a3b8', marginTop: '4px' }}>{log.notes}</div>}
+                    </div>
+                  </div>
+                              ))}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
 
           </div>
         </div>
